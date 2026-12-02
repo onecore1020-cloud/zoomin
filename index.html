@@ -412,15 +412,17 @@ function snap(){return{ph:phase,R,pl:PL.map(p=>({n:p.name,e:p.em,b:p.bet,l:p.loc
 function push(){if(mode!=='host'||pushT)return;pushT=setTimeout(()=>{pushT=0;if(net&&guestPeer)net.emit('st',snap()).catch(()=>{})},0)}
 function toTitle(msg){tok++;leaveNet();phase='title';parts=[];$('#cd').textContent='';show('title');lob(msg||'',!!msg)}
 /* PeerJS transport: a free public broker introduces the two browsers, then they talk directly */
-let peer=null,conn=null;
+let peer=null,conn=null,hostCode='';
+const PCFG={config:{iceServers:[{urls:['stun:stun.l.google.com:19302','stun:stun1.l.google.com:19302','stun:global.stun.twilio.com:3478']},{urls:['turn:eu-0.turn.peerjs.com:3478','turn:us-0.turn.peerjs.com:3478'],username:'peerjs',credential:'peerjsp'},{urls:['turn:openrelay.metered.ca:80','turn:openrelay.metered.ca:443','turns:openrelay.metered.ca:443?transport=tcp'],username:'openrelayproject',credential:'openrelayproject'}]}};
 const NOROOM='Could not reach the online service. Check your internet and try again.';
 const wrap=c=>({emit:(t,d)=>{try{if(c.open)c.send({k:t,d})}catch(e){}return Promise.resolve()},leave:()=>{try{c.close()}catch(e){}return Promise.resolve()}});
 function leaveNet(){try{if(conn)conn.close()}catch(e){}try{if(peer)peer.destroy()}catch(e){}peer=conn=net=null;mode='local';me=0;guestPeer=hostPeer=null;clearTimeout(joinT)}
 function hostRoom(){
   leaveNet();if(!window.Peer)return lob(NOROOM,1);lob('Opening a room…');
   const code=[...Array(4)].map(()=>'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.random()*24|0]).join('');
-  const p=peer=new Peer('zoomin-duel-'+code.toLowerCase());mode='host';me=0;
-  p.on('open',()=>lob(`Room code<b>${code}</b>Send it to your friend. Waiting for them to join…`));
+  const p=peer=new Peer('zoomin-duel-'+code.toLowerCase(),PCFG);mode='host';me=0;hostCode=code;
+  p.on('disconnected',()=>{if(peer===p&&!p.destroyed)setTimeout(()=>{try{p.reconnect()}catch(e){}},500)});
+  p.on('open',()=>{if(guestPeer)return;const link=location.href.split('#')[0]+'#join-'+code;lob(`Room code<b>${code}</b>Send your friend the code or this invite link, and keep this screen open:<br><button class="ghost" id="copy">COPY INVITE LINK</button>`);const b=$('#copy');if(b)b.onclick=()=>{try{navigator.clipboard.writeText(link).then(()=>b.textContent='COPIED!',()=>b.textContent=link)}catch(e){b.textContent=link}}});
   p.on('error',e=>{if(peer!==p)return;if(e.type==='unavailable-id')hostRoom();else if(!guestPeer)lob(NOROOM,1)});
   p.on('connection',c=>{
     if(conn){c.on('open',()=>c.close());return}
@@ -433,15 +435,23 @@ function hostRoom(){
 }
 function joinRoom(){
   const code=$('#code').value.trim().toUpperCase();if(!/^[A-Z]{4}$/.test(code))return lob('Type the 4-letter room code.',1);
-  leaveNet();if(!window.Peer)return lob(NOROOM,1);lob('Joining…');
-  const p=peer=new Peer();mode='guest';me=1;lastSeq=-1;
-  p.on('open',()=>{const c=conn=p.connect('zoomin-duel-'+code.toLowerCase(),{reliable:true});net=wrap(c);
-    c.on('open',()=>{c.send({k:'hello',d:{name:myName()}});lob(`Joined <b>${esc(code)}</b>Waiting for the host…`)});
+  leaveNet();if(!window.Peer)return lob(NOROOM,1);lob('Connecting to the online service…');
+  const p=peer=new Peer(PCFG);mode='guest';me=1;lastSeq=-1;let tries=0,retryT=0;
+  const attempt=()=>{if(peer!==p||hostPeer)return;tries++;
+    if(conn)try{conn.close()}catch(e){}
+    const c=conn=p.connect('zoomin-duel-'+code.toLowerCase(),{reliable:true});net=wrap(c);
+    lob(`Room <b>${esc(code)}</b>Reaching the host… (try ${tries} of 4)`);
+    c.on('open',()=>{clearTimeout(retryT);c.send({k:'hello',d:{name:myName()}});lob(`Joined <b>${esc(code)}</b>Waiting for the host…`)});
     c.on('data',m=>{if(m&&m.k==='st'&&m.d){hostPeer='host';apply(m.d)}});
-    c.on('close',()=>{if(conn===c&&mode==='guest')toTitle('The host left the room.')});
-  });
-  p.on('error',e=>{if(peer!==p)return;toTitle(e.type==='peer-unavailable'?'No game found with that code. Check it and try again.':NOROOM)});
-  joinT=setTimeout(()=>{if(mode==='guest'&&!hostPeer)toTitle('No game found with that code. Check it and try again.')},12000);
+    c.on('close',()=>{if(conn===c&&mode==='guest'&&hostPeer)toTitle('The host left the room.')});
+    clearTimeout(retryT);retryT=setTimeout(()=>{if(peer!==p||hostPeer)return;if(tries<4)attempt();else toTitle('Could not reach that room. Make sure the host still has the game open on screen with that code, then try again.')},9000);
+  };
+  p.on('open',attempt);
+  p.on('disconnected',()=>{if(peer===p&&!p.destroyed)try{p.reconnect()}catch(e){}});
+  p.on('error',e=>{if(peer!==p)return;
+    if(e.type==='peer-unavailable'){if(tries<4){clearTimeout(retryT);lob(`Room <b>${esc(code)}</b>Room not found yet — retrying…`);retryT=setTimeout(attempt,2500)}else toTitle('No game found with that code. Make sure the host still has it open on screen.')}
+    else if(e.type==='network'||e.type==='server-error'||e.type==='socket-error'||e.type==='socket-closed'){if(!hostPeer)lob('Connection trouble — retrying…',1)}
+    else if(!hostPeer)toTitle(NOROOM)});
 }
 function apply(s){
   if(mode!=='guest'||!Array.isArray(s.pl)||s.pl.length!==2)return;
@@ -527,6 +537,8 @@ addEventListener('keydown',e=>{
   if(mode==='local'){if(k==='a')act('buzz',0);else if(k==='l')act('buzz',1);else if('1234'.includes(k)&&k&&phase==='answer')act('ans',buzzer,+k-1)}
   else{if(k===' '||k==='a'||k==='l'){e.preventDefault();act('buzz',me)}else if('1234'.includes(k)&&k&&phase==='answer'&&buzzer===me)act('ans',me,+k-1)}
 });
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&peer&&!peer.destroyed&&peer.disconnected)try{peer.reconnect()}catch(e){}});
+{const m=/^#join-([A-Z]{4})$/i.exec(location.hash);if(m){$('#code').value=m[1].toUpperCase();lob('Type your name, then tap JOIN.');$('#me').focus()}}
 fit();requestAnimationFrame(loop);
 }
 </script>
