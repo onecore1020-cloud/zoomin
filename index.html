@@ -45,7 +45,7 @@ input{font:16px 'Pixelify Sans';padding:12px;background:#151316;color:var(--ink)
 @media (min-aspect-ratio:5/4) and (min-width:760px){#game{grid-template:"a st b" minmax(0,1fr)/minmax(230px,300px) minmax(0,1fr) minmax(230px,300px)}.pan{align-self:center}}
 .pan{--c:var(--p0);display:grid;grid-template-rows:auto 1fr;gap:10px;padding:12px;min-height:168px;transition:box-shadow .2s,opacity .2s}
 .pa{grid-area:a}.pb{grid-area:b;--c:var(--p1)}
-@media (orientation:portrait) and (pointer:coarse){#game:not(.online) .pb{transform:rotate(180deg)}}
+#game.turn:not(.flip) .pb,#game.turn.flip .pa{transform:rotate(180deg)}
 #game.flip{grid-template:"a" auto "st" minmax(0,1fr) "b" auto/minmax(0,1fr)}
 @media (min-aspect-ratio:5/4) and (min-width:760px){#game.flip{grid-template:"b st a" minmax(0,1fr)/minmax(230px,300px) minmax(0,1fr) minmax(230px,300px)}}
 .them .msg{opacity:.85}
@@ -162,7 +162,7 @@ input{font:16px 'Pixelify Sans';padding:12px;background:#151316;color:var(--ink)
 <section id="game" class="screen">
   <div class="pan pb box" id="pan1"></div>
   <div class="stage" id="stage">
-    <div class="hud"><span id="rnd">Round 1/10</span><div><button class="ghost" id="mute">SOUND ON</button><button class="ghost" id="quit">QUIT</button></div></div>
+    <div class="hud"><span id="rnd">Round 1/10</span><div><button class="ghost" id="turn" aria-pressed="false">FLIP TOP</button><button class="ghost" id="mute">SOUND ON</button><button class="ghost" id="quit">QUIT</button></div></div>
     <div class="view" id="view"><canvas id="cv"></canvas><div class="cd" id="cd"></div><div class="tbar"><i id="tb"></i></div></div>
     <div class="bname" id="bname"></div>
   </div>
@@ -354,7 +354,8 @@ function showEnd(){
 
 /* ---------- panels ---------- */
 function build(){[0,1].forEach(i=>{const el=$('#pan'+i);el.innerHTML=`<div class="ph"><b class="nm"></b><span class="betb" id="bb${i}"></span><span class="em" id="em${i}">${GEM}<i>${PL[i].em}</i></span></div><div class="bd" id="bd${i}"></div>`;el.querySelector('.nm').textContent=PL[i].name+(mode!=='local'&&i===me?' (you)':'');el.dataset.h=''});
-  const g=$('#game');g.classList.toggle('online',mode!=='local');g.classList.toggle('flip',mode==='guest')}
+  const g=$('#game');g.classList.toggle('online',mode!=='local');g.classList.toggle('flip',mode==='guest');setTurn(mode==='local'&&matchMedia('(orientation:portrait) and (pointer:coarse)').matches)}
+function setTurn(on){$('#game').classList.toggle('turn',on);const b=$('#turn');b.setAttribute('aria-pressed',on);b.textContent=on?'UNFLIP TOP':'FLIP TOP'}
 const optsHTML=(i,marks)=>`<div class="opts">${opts.map((id,k)=>{const m=marks&&pick&&pick.k===k?(pick.ok?' ok':' no'):'';return`<button class="opt${m}" data-opt="${k}"${marks?' disabled':''}><b>${k+1}</b>${esc(byId[id].name)}</button>`}).join('')}</div><div class="atb"><i id="atb${i}"></i></div>`;
 const lost=i=>res[i]<0?`<div class="delta down">${res[i]}${GEM}</div>`:'';
 function theirs(i){const p=PL[i];
@@ -528,6 +529,7 @@ $('#host').onclick=()=>{snd(1,.01);hostRoom()};
 $('#join').onclick=()=>{snd(1,.01);joinRoom()};
 $('#again').onclick=()=>{if(mode==='host')start(PL.map(p=>p.name));else if(mode==='local')start(PL.map(p=>p.name))};
 $('#menu').onclick=$('#quit').onclick=()=>toTitle();
+$('#turn').onclick=()=>setTurn(!$('#game').classList.contains('turn'));
 $('#mute').onclick=e=>{muted=!muted;e.target.textContent=muted?'SOUND OFF':'SOUND ON'};
 try{const n=localStorage.getItem('zi-name');if(n)$('#me').value=n}catch(e){}
 $('#me').addEventListener('change',()=>{try{localStorage.setItem('zi-name',$('#me').value.trim())}catch(e){}});
